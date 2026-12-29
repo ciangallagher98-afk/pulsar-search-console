@@ -21,10 +21,15 @@ import {
 } from "@/lib/historic-queue/store";
 import { TRANSIENT_STATUSES } from "@/lib/pulsar/historic-status";
 import { describeGap } from "@/lib/pulsar/job-pacing";
+import { formatItems, launchedThisMonth, setBudget, useBudget } from "@/lib/historic-queue/budget";
 
 function countdown(ms: number): string {
   const s = Math.max(0, Math.ceil(ms / 1000));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+function itemTotal(item: PreviewItem): number {
+  return item.historics.reduce((s, h) => s + (h.previewResult ?? 0), 0);
 }
 
 function stateBadge(item: QueueItem) {
@@ -112,6 +117,44 @@ function QueueHeader() {
   );
 }
 
+function BudgetBar() {
+  const queue = useQueue();
+  const budget = useBudget();
+  const used = launchedThisMonth(queue);
+  const pct = budget > 0 ? Math.min(100, (used / budget) * 100) : 100;
+  return (
+    <Card>
+      <CardContent className="space-y-2 pt-6 text-sm">
+        <div className="flex flex-wrap items-center gap-3">
+          <label htmlFor="hq-budget" className="font-medium">
+            Historics budget this month
+          </label>
+          <input
+            id="hq-budget"
+            type="number"
+            min={0}
+            step={0.5}
+            className="h-8 w-24 rounded-md border bg-background px-2 text-sm"
+            value={budget / 1_000_000}
+            onChange={(e) => setBudget(Number(e.target.value) * 1_000_000)}
+          />
+          <span>million items</span>
+          <span className="ml-auto">
+            {formatItems(used)} launched · {formatItems(Math.max(0, budget - used))} left
+          </span>
+        </div>
+        <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+          <div className={`h-full ${pct >= 100 ? "bg-destructive" : "bg-primary"}`} style={{ width: `${pct}%` }} />
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Launches that would go over this are blocked. It counts launches from this browser only, and real-time
+          collection uses the same allowance, so set it well below the team&apos;s full monthly allowance.
+        </p>
+      </CardContent>
+    </Card>
+  );
+}
+
 function PreviewBatchCard({ batch, items }: { batch: Batch & { kind: "preview" }; items: PreviewItem[] }) {
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -123,6 +166,8 @@ function PreviewBatchCard({ batch, items }: { batch: Batch & { kind: "preview" }
     ready: ready.length,
     failed: items.filter((i) => i.state === "failed").length,
   };
+  const budget = useBudget();
+  const estimate = items.reduce((t, i) => t + i.historics.reduce((s, h) => s + (h.previewResult ?? 0), 0), 0);
   const entries = items
     .filter((i) => checked.has(i.id))
     .flatMap((i) => i.historics.map((historic) => ({ searchId: i.searchId, name: i.name, historic })));
@@ -140,6 +185,13 @@ function PreviewBatchCard({ batch, items }: { batch: Batch & { kind: "preview" }
         <p className="text-xs">
           {counts.queued} queued · {counts.generating} generating · {counts.ready} ready to launch · {counts.failed}{" "}
           failed
+          {estimate > 0 && (
+            <span className={estimate > budget ? "font-medium text-destructive" : ""}>
+              {" "}
+              · est. {formatItems(estimate)} items if all launched
+              {estimate > budget && ` (${Math.round(estimate / Math.max(1, budget))}× the monthly budget)`}
+            </span>
+          )}
         </p>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -154,7 +206,7 @@ function PreviewBatchCard({ batch, items }: { batch: Batch & { kind: "preview" }
           )}
         </div>
         <div className="divide-y rounded-md border">
-          {items.map((item) => {
+          {[...items].sort((a, b) => itemTotal(b) - itemTotal(a)).map((item) => {
             const total = item.historics.reduce((s, h) => s + (h.previewResult ?? 0), 0);
             const canLaunch = ready.includes(item);
             const open = expanded.has(item.id);
@@ -303,6 +355,7 @@ export function HistoricQueueDashboard() {
   return (
     <div className="space-y-4">
       <QueueHeader />
+      <BudgetBar />
       {batches.length === 0 && (
         <p className="text-sm text-muted-foreground">
           Nothing ordered from this browser yet. Use Order previews, or look up previews already in Pulsar below.
