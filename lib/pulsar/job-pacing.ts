@@ -9,6 +9,21 @@
 // from stacking up there.
 export const JOB_GAP_MS = 60_000;
 
+// The background historics queue lets the person speed this up for a batch,
+// but never below MIN_JOB_GAP_MS. The default stays at one a minute.
+export const MIN_JOB_GAP_MS = 5_000;
+export const JOB_GAP_OPTIONS_MS = [60_000, 30_000, 15_000, 10_000, 5_000] as const;
+
+// Any gap a client sends is clamped to [MIN_JOB_GAP_MS, JOB_GAP_MS].
+export function clampJobGap(gapMs?: number): number {
+  if (gapMs === undefined || !Number.isFinite(gapMs)) return JOB_GAP_MS;
+  return Math.min(JOB_GAP_MS, Math.max(MIN_JOB_GAP_MS, gapMs));
+}
+
+export function describeGap(gapMs: number): string {
+  return gapMs >= 60_000 ? "1 minute" : `${Math.round(gapMs / 1000)} seconds`;
+}
+
 // The server accepts a job slightly before the full gap, so normal timer
 // drift in the browser doesn't cause a false "too soon" rejection.
 export const JOB_GAP_TOLERANCE_MS = 5_000;
