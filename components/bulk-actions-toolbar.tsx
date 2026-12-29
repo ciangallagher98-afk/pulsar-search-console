@@ -87,7 +87,7 @@ export function BulkActionsToolbar({
           size="sm"
           onClick={() => router.push(`/bulk/historics?ids=${searches.map((s) => s.id).join(",")}`)}
         >
-          Preview & launch historics
+          Order historics
         </Button>
         <ConfirmActionDialog
           trigger={

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { AudioWaveform } from "lucide-react";
 import { SessionBar } from "@/components/session-bar";
+import { HeaderNav } from "@/components/header-nav";
 
 export function AppHeader() {
   return (
@@ -12,7 +13,10 @@ export function AppHeader() {
           </span>
           <span className="text-sm font-semibold tracking-tight">Pulsar Search Console</span>
         </Link>
-        <SessionBar />
+        <div className="flex items-center gap-3">
+          <HeaderNav />
+          <SessionBar />
+        </div>
       </div>
     </header>
   );

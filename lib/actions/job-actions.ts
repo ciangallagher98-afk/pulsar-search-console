@@ -61,9 +61,10 @@ export async function createHistoricPreviewJob(
   endDate: string,
   onlineNewsLicenses?: OnlineNewsLicense[],
   printNewsLicenses?: PrintNewsLicense[],
+  gapMs?: number,
 ): Promise<HistoricJobResult> {
   const { id, name } = search;
-  const slot = await claimJobSlot();
+  const slot = await claimJobSlot(gapMs);
   if (!slot.ok) return { searchId: id, name, historicIds: [], ok: false, retryAfterMs: slot.retryAfterMs };
 
   try {
@@ -99,13 +100,14 @@ export async function launchHistoricJob(item: {
   historicId: number;
   name: string;
   action: HistoricAvailableAction;
+  gapMs?: number;
 }): Promise<JobResult> {
-  const { searchId, historicId, name, action } = item;
+  const { searchId, historicId, name, action, gapMs } = item;
   if (action === "EXPORT") {
     return { searchId, name, ok: false, error: "Export is not supported in this tool yet." };
   }
 
-  const slot = await claimJobSlot();
+  const slot = await claimJobSlot(gapMs);
   if (!slot.ok) return { searchId, name, ok: false, retryAfterMs: slot.retryAfterMs };
 
   try {

@@ -1,8 +1,8 @@
 import Link from "next/link";
-import { getSearch } from "@/lib/pulsar/api";
+import { getFolders } from "@/lib/pulsar/api";
 import { withAuthGuard } from "@/lib/pulsar/guard";
-import { BulkHistoricWizard } from "@/components/bulk-historic-wizard";
 import { AppHeader } from "@/components/app-header";
+import { HistoricOrderForm } from "@/components/historic-order-form";
 
 export const dynamic = "force-dynamic";
 
@@ -10,40 +10,24 @@ interface PageProps {
   searchParams: Promise<{ ids?: string }>;
 }
 
-export default async function BulkHistoricsPage({ searchParams }: PageProps) {
+export default async function OrderHistoricsPage({ searchParams }: PageProps) {
   const { ids } = await searchParams;
   const searchIds = (ids ?? "").split(",").map((id) => id.trim()).filter(Boolean);
-
-  const searches = await withAuthGuard(async () => {
-    const fetched = await Promise.all(searchIds.map((id) => getSearch(id)));
-    return fetched.filter((s) => s !== null);
-  });
+  const folders = await withAuthGuard(() => getFolders());
 
   return (
     <>
       <AppHeader />
       <main className="mx-auto max-w-4xl px-6 py-10">
-        <Link href="/" className="text-sm text-muted-foreground hover:underline">
-          ← All searches
+        <Link href="/historics" className="text-sm text-muted-foreground hover:underline">
+          ← Historics status
         </Link>
-
-        <h1 className="mt-2 mb-8 text-2xl font-semibold tracking-tight">
-          Bulk historic ingestion — {searches.length} searches
-        </h1>
-
-        {searches.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            No valid searches selected. Go back and select some searches first.
-          </p>
-        ) : (
-          <BulkHistoricWizard
-            searches={searches.map((s) => ({
-              id: String(s.id),
-              name: s.name || `Search ${s.id}`,
-              categories: s.categories ?? [],
-            }))}
-          />
-        )}
+        <h1 className="mt-2 text-2xl font-semibold tracking-tight">Order historic previews</h1>
+        <p className="mb-8 text-sm text-muted-foreground">
+          Pick whole folders or individual searches. Previews run in the background; you launch the ones you want
+          from the Historics page once they&apos;re ready.
+        </p>
+        <HistoricOrderForm folders={folders} initialSearchIds={searchIds} />
       </main>
     </>
   );
