@@ -1,6 +1,7 @@
 "use client";
 
-// The background historics queue's state. It lives in localStorage so it
+// The background job queue's state (historic previews, launches and
+// go-live starts). It lives in localStorage so it
 // survives navigating between pages and reloading, and every open tab sees
 // the same queue (only one tab actually sends jobs — see runner.tsx).
 
@@ -37,7 +38,16 @@ export interface LaunchBatch {
   maxActive: number;
 }
 
-export type Batch = PreviewBatch | LaunchBatch;
+// Starting real-time collection for a set of searches.
+export interface LiveBatch {
+  id: string;
+  kind: "live";
+  label: string;
+  createdAt: number;
+  gapMs: number;
+}
+
+export type Batch = PreviewBatch | LaunchBatch | LiveBatch;
 
 export interface PreviewItem {
   id: string;
@@ -74,7 +84,18 @@ export interface LaunchItem {
   progress?: number | null;
 }
 
-export type QueueItem = PreviewItem | LaunchItem;
+export interface LiveItem {
+  id: string;
+  batchId: string;
+  kind: "live";
+  searchId: string;
+  name: string;
+  state: ItemState;
+  error?: string;
+  sentAt?: number;
+}
+
+export type QueueItem = PreviewItem | LaunchItem | LiveItem;
 
 export interface QueueState {
   batches: Batch[];
@@ -137,7 +158,7 @@ export function updateQueue(fn: (state: QueueState) => QueueState): QueueState {
   return next;
 }
 
-export function updateItem(id: string, patch: Partial<PreviewItem> | Partial<LaunchItem>) {
+export function updateItem(id: string, patch: Partial<PreviewItem> | Partial<LaunchItem> | Partial<LiveItem>) {
   updateQueue((s) => ({
     ...s,
     items: s.items.map((item) => (item.id === id ? ({ ...item, ...patch } as QueueItem) : item)),
@@ -190,4 +211,27 @@ export function launchAction(h: Historic): HistoricAvailableAction | null {
 
 export function pendingCount(state: QueueState): number {
   return state.items.filter((i) => i.state === "queued" || i.state === "sending").length;
+}
+
+// Adds one go-live job per search to the background queue. Searches already
+// queued to go live are skipped, so ticking the same folder twice is safe.
+export function queueGoLive(label: string, searches: { id: string; name: string }[], gapMs: number): number {
+  const batchId = newId("batch");
+  let added = 0;
+  updateQueue((q) => {
+    const waiting = new Set(
+      q.items.filter((i) => i.kind === "live" && (i.state === "queued" || i.state === "sending")).map((i) => i.searchId),
+    );
+    const items: LiveItem[] = searches
+      .filter((s) => !waiting.has(s.id))
+      .map((s) => ({ id: newId("item"), batchId, kind: "live", searchId: s.id, name: s.name, state: "queued" }));
+    added = items.length;
+    if (items.length === 0) return q;
+    return {
+      ...q,
+      batches: [...q.batches, { id: batchId, kind: "live", label, createdAt: Date.now(), gapMs }],
+      items: [...q.items, ...items],
+    };
+  });
+  return added;
 }

@@ -205,7 +205,13 @@ export function FolderNav({
           ) : bulkSearches.length === 0 ? (
             <p className="text-sm text-muted-foreground">No searches in the selected folders.</p>
           ) : (
-            <BulkActionsToolbar searches={bulkSearches} />
+            <BulkActionsToolbar
+              searches={bulkSearches}
+              label={folders
+                .filter((f) => selectedFolderIds.has(f.id))
+                .map((f) => f.name)
+                .join(", ")}
+            />
           )}
         </div>
       )}

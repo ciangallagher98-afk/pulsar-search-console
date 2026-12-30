@@ -1,7 +1,7 @@
 "use server";
 
-// Job-creating Pulsar actions, one item per call. The browser's paced queue
-// (lib/use-paced-queue.ts) calls these one at a time with a gap between
+// Job-creating Pulsar actions, one item per call. The browser's background
+// queue (lib/historic-queue/runner.tsx) calls these one at a time with a gap between
 // them, instead of one Server Action looping over the whole batch — a
 // minute-long gap inside a single request would hit Vercel's function
 // time limit on anything but a tiny batch.
@@ -32,9 +32,9 @@ function describeError(error: unknown): string {
 
 // Starting live collection kicks off an ongoing job for the search on
 // Pulsar's platform.
-export async function startSearchJob(search: { id: string; name: string }): Promise<JobResult> {
+export async function startSearchJob(search: { id: string; name: string }, gapMs?: number): Promise<JobResult> {
   const { id, name } = search;
-  const slot = await claimJobSlot();
+  const slot = await claimJobSlot(gapMs);
   if (!slot.ok) return { searchId: id, name, ok: false, retryAfterMs: slot.retryAfterMs };
 
   try {

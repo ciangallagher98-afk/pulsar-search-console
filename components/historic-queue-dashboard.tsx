@@ -16,6 +16,7 @@ import {
   useQueue,
   type Batch,
   type LaunchItem,
+  type LiveItem,
   type PreviewItem,
   type QueueItem,
 } from "@/lib/historic-queue/store";
@@ -44,6 +45,7 @@ function stateBadge(item: QueueItem) {
     }
     return <Badge variant="outline">Preview ready</Badge>;
   }
+  if (item.kind === "live") return <Badge variant="outline">Live</Badge>;
   return <Badge variant="outline">{item.status ?? "Sent"}</Badge>;
 }
 
@@ -311,6 +313,36 @@ function LaunchBatchCard({ batch, items }: { batch: Batch & { kind: "launch" }; 
   );
 }
 
+function LiveBatchCard({ batch, items }: { batch: Batch & { kind: "live" }; items: LiveItem[] }) {
+  const live = items.filter((i) => i.state === "sent").length;
+  const waiting = items.filter((i) => i.state === "queued" || i.state === "sending").length;
+  const failed = items.filter((i) => i.state === "failed").length;
+  return (
+    <Card>
+      <CardHeader className="space-y-1">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <CardTitle className="text-base">Go live: {batch.label}</CardTitle>
+          <BatchRemove batchId={batch.id} items={items} />
+        </div>
+        <p className="text-xs text-muted-foreground">
+          {items.length} searches · {describeGap(batch.gapMs)} apart · {live} live · {waiting} waiting · {failed} failed
+        </p>
+      </CardHeader>
+      <CardContent>
+        <div className="max-h-96 divide-y overflow-y-auto rounded-md border">
+          {items.map((item) => (
+            <div key={item.id} className="flex flex-wrap items-center gap-2 p-2.5 text-sm">
+              <span className="truncate font-medium">{item.name}</span>
+              <span className="ml-auto shrink-0">{stateBadge(item)}</span>
+              {item.error && <p className="w-full text-xs text-destructive">{item.error}</p>}
+            </div>
+          ))}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
 // Removes a batch from this page once nothing in it is waiting to send. The
 // historics themselves stay in Pulsar — this only tidies the list.
 function BatchRemove({ batchId, items }: { batchId: string; items: QueueItem[] }) {
@@ -358,16 +390,16 @@ export function HistoricQueueDashboard() {
       <BudgetBar />
       {batches.length === 0 && (
         <p className="text-sm text-muted-foreground">
-          Nothing ordered from this browser yet. Use Order previews, or look up previews already in Pulsar below.
+          Nothing queued from this browser yet. Use Order previews, Go live on the Searches page, or look up previews
+          already in Pulsar below.
         </p>
       )}
       {batches.map((batch) => {
         const items = queue.items.filter((i) => i.batchId === batch.id);
-        return batch.kind === "preview" ? (
-          <PreviewBatchCard key={batch.id} batch={batch} items={items as PreviewItem[]} />
-        ) : (
-          <LaunchBatchCard key={batch.id} batch={batch} items={items as LaunchItem[]} />
-        );
+        if (batch.kind === "preview")
+          return <PreviewBatchCard key={batch.id} batch={batch} items={items as PreviewItem[]} />;
+        if (batch.kind === "live") return <LiveBatchCard key={batch.id} batch={batch} items={items as LiveItem[]} />;
+        return <LaunchBatchCard key={batch.id} batch={batch} items={items as LaunchItem[]} />;
       })}
     </div>
   );

@@ -14,9 +14,10 @@ export default async function HistoricsPage() {
       <AppHeader />
       <main className="mx-auto max-w-5xl space-y-8 px-6 py-10">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Historics</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Queue</h1>
           <p className="text-sm text-muted-foreground">
-            Previews and ingestions ordered from this browser, plus what Pulsar already holds for each folder.
+            Go-live starts, previews and ingestions queued from this browser, plus the historics Pulsar already holds
+            for each folder.
           </p>
         </div>
         <HistoricQueueDashboard />

@@ -1,6 +1,6 @@
 "use client";
 
-// Sends the background historics queue to Pulsar, one job at a time.
+// Sends the background job queue to Pulsar, one job at a time.
 //
 // Mounted once in the root layout, so it keeps going while you move between
 // pages. Only one tab sends jobs at a time (a Web Lock), so opening the
@@ -10,7 +10,7 @@
 
 import { useEffect } from "react";
 import { bulkRefreshHistorics } from "@/lib/actions/bulk-actions";
-import { createHistoricPreviewJob, launchHistoricJob } from "@/lib/actions/job-actions";
+import { createHistoricPreviewJob, launchHistoricJob, startSearchJob } from "@/lib/actions/job-actions";
 import { SESSION_EXPIRED_MESSAGE } from "@/lib/pulsar/bulk-result";
 import { MAX_ACTIVE_PREVIEWS, clampJobGap, describeGap } from "@/lib/pulsar/job-pacing";
 import {
@@ -19,6 +19,7 @@ import {
   previewSettled,
   updateItem,
   updateQueue,
+  type Batch,
   type LaunchBatch,
   type LaunchItem,
   type PreviewBatch,
@@ -35,6 +36,28 @@ const HEARTBEAT_MS = 5_000;
 // polling as load on Pulsar too.
 const POLL_MS = 20_000;
 const MAX_CONSECUTIVE_FAILURES = 3;
+// A request to Pulsar that hasn't answered by then is treated as lost, so
+// one hung request can't freeze the whole queue (and every other tab,
+// which waits on this tab's lock).
+const REQUEST_TIMEOUT_MS = 90_000;
+
+function withTimeout<T>(promise: Promise<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error("timeout")), REQUEST_TIMEOUT_MS);
+    promise.then(
+      (v) => {
+        clearTimeout(t);
+        resolve(v);
+      },
+      (e) => {
+        clearTimeout(t);
+        reject(e);
+      },
+    );
+  });
+}
+
+const LOST_REPLY = "Lost the reply from Pulsar. Check this search's historics before retrying.";
 
 export const RUNNER_STALE_MS = 15_000;
 
@@ -47,6 +70,7 @@ function setWaiting(nextAt: number | null, waitingFor: string | null) {
 // Why `item` can't go out yet because Pulsar already has enough of this
 // queue's work in progress, or null if there's room.
 function capacityBlock(state: QueueState, item: QueueItem): string | null {
+  if (item.kind === "live") return null;
   if (item.kind === "preview") {
     const generating = state.items.filter(
       (i): i is PreviewItem => i.kind === "preview" && i.state === "sent" && !previewSettled(i),
@@ -90,6 +114,19 @@ async function sendNext(): Promise<void> {
   setWaiting(null, null);
   updateItem(item.id, { state: "sending", error: undefined });
 
+  try {
+    await withTimeout(sendItem(item, batch, gap));
+  } catch {
+    // The request itself failed or hung (network drop, or a new deployment
+    // of the console mid-request). It may or may not have reached Pulsar, so it's
+    // marked failed rather than left showing "Sending…" for ever.
+    updateQueue((q) => ({ ...q, lastJobAt: Date.now() }));
+    updateItem(item.id, { state: "failed", error: LOST_REPLY });
+    afterResult(false, LOST_REPLY);
+  }
+}
+
+async function sendItem(item: QueueItem, batch: Batch, gap: number): Promise<void> {
   if (item.kind === "preview") {
     const b = batch as PreviewBatch;
     const result = await createHistoricPreviewJob(
@@ -111,6 +148,18 @@ async function sendNext(): Promise<void> {
     } else {
       updateItem(item.id, { state: "failed", error: result.error });
     }
+    afterResult(result.ok, result.error);
+    return;
+  }
+
+  if (item.kind === "live") {
+    const result = await startSearchJob({ id: item.searchId, name: item.name }, gap);
+    if (result.retryAfterMs !== undefined) {
+      updateItem(item.id, { state: "queued" });
+      return setWaiting(Date.now() + result.retryAfterMs + 500, "Another job went out from this browser recently");
+    }
+    updateQueue((q) => ({ ...q, lastJobAt: Date.now() }));
+    updateItem(item.id, result.ok ? { state: "sent", sentAt: Date.now() } : { state: "failed", error: result.error });
     afterResult(result.ok, result.error);
     return;
   }
@@ -223,7 +272,7 @@ export function HistoricQueueRunner() {
         try {
           if (now - lastPoll >= POLL_MS) {
             lastPoll = now;
-            await pollStatuses();
+            await withTimeout(pollStatuses());
           }
           await sendNext();
         } catch {
