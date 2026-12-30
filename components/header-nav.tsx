@@ -30,7 +30,7 @@ export function HeaderNav() {
   return (
     <nav className="flex items-center gap-1">
       {link("/", "Searches", pathname === "/" || pathname.startsWith("/searches"))}
-      {link("/historics", "Historics", pathname.startsWith("/historics") || pathname.startsWith("/bulk/historics"), pending)}
+      {link("/historics", "Queue", pathname.startsWith("/historics") || pathname.startsWith("/bulk/historics"), pending)}
     </nav>
   );
 }
